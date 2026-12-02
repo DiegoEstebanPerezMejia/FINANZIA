@@ -9,6 +9,7 @@ Sistema web para análisis y predicciones financieras de pequeñas empresas.
 ## Funcionalidades
 
 - **Inicio de sesión** con dos roles: usuario (empresa) y administrador. Sesión con cookie `httpOnly` (JWT), contraseñas con bcrypt, límite de intentos de login.
+- **Registro público:** cualquier visitante puede crear su cuenta en `/register.html` (siempre con rol de usuario, nunca administrador). Límite de 10 registros por hora por conexión y campo trampa contra bots. Se puede desactivar con `ALLOW_REGISTRATION=false`.
 - **Administrador:** crea usuarios y contraseñas, restablece contraseñas, activa/desactiva y elimina cuentas.
 - **Cuestionario financiero** (perfil, ventas de hasta 24 meses, costos, liquidez, deuda, planes).
 - **Carga de estados financieros** (Excel, CSV, PDF con texto, TXT): se detectan automáticamente ingresos, costos, utilidades, activos, pasivos, capital, etc.

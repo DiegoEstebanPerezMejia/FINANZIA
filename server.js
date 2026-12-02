@@ -44,6 +44,14 @@ const loginLimiter = rateLimit({
   message: { error: 'Demasiados intentos. Intenta de nuevo en 15 minutos.' },
 });
 const analysisLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30 });
+const registerLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  message: { error: 'Demasiados registros desde esta conexión. Intenta de nuevo más tarde.' },
+});
+
+// El registro público se puede desactivar con ALLOW_REGISTRATION=false
+const REGISTRATION_OPEN = String(process.env.ALLOW_REGISTRATION ?? 'true').toLowerCase() !== 'false';
 
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
@@ -60,6 +68,40 @@ app.post(
     if (!ok) return res.status(401).json({ error: 'Credenciales incorrectas' });
     issueToken(res, user);
     res.json({ id: user.id, username: user.username, role: user.role, company_name: user.company_name });
+  })
+);
+
+app.get('/api/config', (req, res) => res.json({ registration: REGISTRATION_OPEN }));
+
+// Registro público: siempre crea cuentas con rol "user" (el rol nunca viene del cliente)
+app.post(
+  '/api/register',
+  registerLimiter,
+  wrap(async (req, res) => {
+    if (!REGISTRATION_OPEN) return res.status(403).json({ error: 'El registro está deshabilitado. Solicita tu cuenta al administrador.' });
+    const { username, password, company_name, website } = req.body || {};
+    if (website) return res.status(400).json({ error: 'Solicitud inválida' }); // campo trampa para bots
+    const u = String(username || '').trim();
+    if (!/^[a-zA-Z0-9._@-]{3,50}$/.test(u))
+      return res.status(400).json({ error: 'Usuario inválido (3-50 caracteres: letras, números . _ @ -)' });
+    if (!password || String(password).length < 8)
+      return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
+    const company = String(company_name || '').trim().slice(0, 120);
+    if (!company) return res.status(400).json({ error: 'Escribe el nombre de tu empresa' });
+    const dup = await db.query('SELECT 1 FROM users WHERE lower(username)=lower($1)', [u]);
+    if (dup.rows.length) return res.status(409).json({ error: 'Ese usuario ya existe' });
+    try {
+      const { rows } = await db.query(
+        `INSERT INTO users (username, password_hash, role, company_name)
+         VALUES ($1,$2,'user',$3) RETURNING id, username, role, company_name`,
+        [u, await bcrypt.hash(String(password), 12), company]
+      );
+      issueToken(res, rows[0]);
+      res.status(201).json(rows[0]);
+    } catch (e) {
+      if (e.code === '23505') return res.status(409).json({ error: 'Ese usuario ya existe' });
+      throw e;
+    }
   })
 );
 
