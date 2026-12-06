@@ -112,23 +112,43 @@ function fromText(text) {
   return { entries, text };
 }
 
-async function parseDocument(file) {
+const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+
+// Lee con IA (visión). Requiere ANTHROPIC_API_KEY; lanza errores en español listos para mostrar.
+async function viaAI(file, mime, ctx, reason) {
+  const ai = require('./ai');
+  if (!ai.aiEnabled()) throw new Error(reason + ' La lectura con IA no está configurada en este sitio.');
+  const { metrics, error } = await ai.aiExtract({ userId: ctx.userId, buffer: file.buffer, mime });
+  if (error) throw new Error(ai.ERROR_MESSAGES[error] || ai.ERROR_MESSAGES.api);
+  return { metrics, text: 'Cifras leídas con IA a partir de un documento escaneado o imagen.', viaAI: true };
+}
+
+async function parseDocument(file, ctx = {}) {
   const name = file.originalname.toLowerCase();
+  const ext = (name.match(/\.([a-z0-9]+)$/) || [])[1];
   let result;
   if (/\.(xlsx|xls|xlsm|ods)$/.test(name)) {
     result = fromSheet(file.buffer);
   } else if (/\.(csv|tsv)$/.test(name)) {
     result = fromSheet(file.buffer);
+  } else if (IMAGE_MIME[ext]) {
+    return viaAI(file, IMAGE_MIME[ext], ctx, 'Las imágenes se leen con IA.');
   } else if (name.endsWith('.pdf')) {
     const pdfParse = require('pdf-parse');
     const data = await pdfParse(file.buffer);
     if (!data.text || data.text.trim().length < 20)
-      throw new Error('El PDF no contiene texto legible (parece escaneado). Sube un Excel/CSV o un PDF con texto.');
+      return viaAI(file, 'application/pdf', ctx, 'El PDF no contiene texto legible (parece escaneado).');
     result = fromText(data.text);
+    const metrics = collect(result.entries);
+    // PDF con texto pero con un formato que el lector no reconoció: se intenta con IA si está disponible
+    if (!Object.keys(metrics).length && require('./ai').aiEnabled()) {
+      try { return await viaAI(file, 'application/pdf', ctx, ''); } catch { /* se queda con el resultado vacío */ }
+    }
+    return { metrics, text: result.text };
   } else if (name.endsWith('.txt')) {
     result = fromText(file.buffer.toString('utf8'));
   } else {
-    throw new Error('Formato no soportado. Usa Excel (.xlsx, .xls), CSV, PDF con texto o TXT.');
+    throw new Error('Formato no soportado. Usa Excel (.xlsx, .xls), CSV, PDF, TXT o una imagen (.png, .jpg, .webp).');
   }
   return { metrics: collect(result.entries), text: result.text };
 }

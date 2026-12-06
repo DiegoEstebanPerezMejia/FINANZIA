@@ -139,7 +139,7 @@ function runAnalysis(a, docs) {
   // ----- Puntaje y alertas -----
   let score = 50;
   const alertas = [];
-  const add = (tipo, titulo, detalle) => alertas.push({ tipo, titulo, detalle });
+  const add = (tipo, titulo, detalle, accion) => alertas.push(accion ? { tipo, titulo, detalle, accion } : { tipo, titulo, detalle });
   const fmt = (v) => '$' + Math.round(v).toLocaleString('es-MX');
 
   if (flujoMensual > 0) {
@@ -147,43 +147,43 @@ function runAnalysis(a, docs) {
     add('ok', 'Flujo operativo positivo', `Con ventas promedio de ${fmt(ventasProm)} el negocio genera aproximadamente ${fmt(flujoMensual)} al mes después de costos, gastos fijos y pago de deuda.`);
   } else {
     score -= 15;
-    add('riesgo', 'Flujo mensual negativo', `Se estima un faltante de ${fmt(-flujoMensual)} al mes. Revisa precios, costos variables o gastos fijos para cerrar la brecha.`);
+    add('riesgo', 'Flujo mensual negativo', `Se estima un faltante de ${fmt(-flujoMensual)} al mes. Revisa precios, costos variables o gastos fijos para cerrar la brecha.`, 'Identifica los 3 productos o servicios con menor margen y sube su precio o reduce su costo.');
   }
   if (runway !== null) {
     if (runway < 3) {
       score -= 10;
-      add('riesgo', 'Liquidez crítica', `Al ritmo actual el efectivo alcanzaría para ${round(runway, 1)} meses. Prioriza cobranza, negociación con proveedores y financiamiento de corto plazo.`);
+      add('riesgo', 'Liquidez crítica', `Al ritmo actual el efectivo alcanzaría para ${round(runway, 1)} meses. Prioriza cobranza, negociación con proveedores y financiamiento de corto plazo.`, 'Acelera la cobranza, negocia más plazo con proveedores y evalúa una línea de crédito de corto plazo antes de quedarte sin efectivo.');
     } else {
-      add('aviso', 'Efectivo con horizonte limitado', `El efectivo cubriría ${round(runway, 1)} meses de flujo negativo.`);
+      add('aviso', 'Efectivo con horizonte limitado', `El efectivo cubriría ${round(runway, 1)} meses de flujo negativo.`, 'Reduce el flujo negativo mensual hasta alcanzar equilibrio antes de que se agote el efectivo.');
     }
   }
   if (mesesCajaNegativa >= 0)
-    add('riesgo', 'Escenario conservador con caja negativa', `En el escenario conservador la caja se agota en el mes ${mesesCajaNegativa + 1} de la proyección.`);
+    add('riesgo', 'Escenario conservador con caja negativa', `En el escenario conservador la caja se agota en el mes ${mesesCajaNegativa + 1} de la proyección.`, 'Prepara un plan de contingencia: define qué gastos recortarías si las ventas caen 5%.');
 
   if (margenNeto !== null) {
     if (margenNeto >= 0.1) score += 10;
     else if (margenNeto < 0) {
       score -= 10;
-      add('riesgo', 'Margen neto negativo', 'El negocio pierde dinero después de todos sus costos. Identifica los productos o servicios menos rentables.');
-    } else add('aviso', 'Margen neto bajo', `El margen neto estimado es ${round(margenNeto * 100, 1)}%; hay poco colchón ante imprevistos.`);
+      add('riesgo', 'Margen neto negativo', 'El negocio pierde dinero después de todos sus costos. Identifica los productos o servicios menos rentables.', 'Calcula el margen por producto o servicio y deja de ofrecer los que pierden dinero.');
+    } else add('aviso', 'Margen neto bajo', `El margen neto estimado es ${round(margenNeto * 100, 1)}%; hay poco colchón ante imprevistos.`, 'Busca subir 2 puntos de margen con un ajuste de precios o renegociando con proveedores.');
   }
   if (razonCirculante !== null) {
     if (razonCirculante >= 1.5) score += 10;
     else if (razonCirculante < 1) {
       score -= 10;
-      add('riesgo', 'Razón circulante menor a 1', `Por cada peso de obligaciones de corto plazo hay ${round(razonCirculante, 2)} de activos líquidos. Hay riesgo de no poder cubrir pagos inmediatos.`);
-    } else add('aviso', 'Liquidez justa', `Razón circulante de ${round(razonCirculante, 2)}; lo recomendable es 1.5 o más.`);
+      add('riesgo', 'Razón circulante menor a 1', `Por cada peso de obligaciones de corto plazo hay ${round(razonCirculante, 2)} de activos líquidos. Hay riesgo de no poder cubrir pagos inmediatos.`, 'Reduce pagos de corto plazo o refinancia la deuda a un plazo mayor.');
+    } else add('aviso', 'Liquidez justa', `Razón circulante de ${round(razonCirculante, 2)}; lo recomendable es 1.5 o más.`, 'Aumenta tu colchón de efectivo hasta cubrir al menos un mes de gastos fijos.');
   }
   if (dscr !== null) {
     if (dscr >= 1.5) score += 10;
     else if (dscr < 1) {
       score -= 15;
-      add('riesgo', 'Cobertura de deuda insuficiente', `La utilidad operativa cubre solo ${round(dscr, 2)} veces el pago mensual de deuda. Considera reestructurar plazos o reducir la deuda.`);
-    } else add('aviso', 'Cobertura de deuda ajustada', `La cobertura es ${round(dscr, 2)} veces; se recomienda mantener al menos 1.5.`);
+      add('riesgo', 'Cobertura de deuda insuficiente', `La utilidad operativa cubre solo ${round(dscr, 2)} veces el pago mensual de deuda. Considera reestructurar plazos o reducir la deuda.`, 'Habla con tu banco para reestructurar el plazo o el pago mensual de la deuda.');
+    } else add('aviso', 'Cobertura de deuda ajustada', `La cobertura es ${round(dscr, 2)} veces; se recomienda mantener al menos 1.5.`, 'Evita contratar más deuda hasta que la cobertura supere 1.5.');
   }
   if (endeudamiento !== null && endeudamiento > 0.7) {
     score -= 10;
-    add('riesgo', 'Endeudamiento alto', `Los pasivos representan ${round(endeudamiento * 100)}% de los activos.`);
+    add('riesgo', 'Endeudamiento alto', `Los pasivos representan ${round(endeudamiento * 100)}% de los activos.`, 'Define un plan para reducir deuda empezando por la de mayor tasa.');
   }
   if (n >= 3) {
     if (slope > 0) {
@@ -191,21 +191,21 @@ function runAnalysis(a, docs) {
       add('ok', 'Tendencia de ventas al alza', `Las ventas crecen en promedio ${fmt(slope)} por mes.`);
     } else if (slope < 0) {
       score -= 5;
-      add('aviso', 'Tendencia de ventas a la baja', `Las ventas caen en promedio ${fmt(-slope)} por mes. Revisa canales de venta, precios y retención de clientes.`);
+      add('aviso', 'Tendencia de ventas a la baja', `Las ventas caen en promedio ${fmt(-slope)} por mes. Revisa canales de venta, precios y retención de clientes.`, 'Contacta a tus 10 mejores clientes y averigua por qué compran menos (competencia, precio o servicio).');
     }
   }
   if (cicloEfectivo > 60) {
     score -= 5;
-    add('aviso', 'Ciclo de efectivo largo', `Tardas aproximadamente ${round(cicloEfectivo)} días en convertir inventario y cobranza en efectivo. Acorta el cobro o negocia más plazo con proveedores.`);
+    add('aviso', 'Ciclo de efectivo largo', `Tardas aproximadamente ${round(cicloEfectivo)} días en convertir inventario y cobranza en efectivo. Acorta el cobro o negocia más plazo con proveedores.`, 'Pide anticipos o acorta el plazo de cobro, y negocia 15 días más con tus proveedores.');
   }
-  if (diasCobro > 45) add('aviso', 'Cobranza lenta', `Cobras en ${diasCobro} días en promedio. Ofrece descuentos por pronto pago o solicita anticipos.`);
+  if (diasCobro > 45) add('aviso', 'Cobranza lenta', `Cobras en ${diasCobro} días en promedio. Ofrece descuentos por pronto pago o solicita anticipos.`, 'Ofrece 2-3% de descuento por pago en 10 días o exige un anticipo en cada venta.');
   if (puntoEquilibrio && ventasProm && ventasProm < puntoEquilibrio * 1.1)
-    add('riesgo', 'Cerca del punto de equilibrio', `Necesitas vender unos ${fmt(puntoEquilibrio)} al mes para cubrir gastos fijos; tus ventas promedio son ${fmt(ventasProm)}.`);
+    add('riesgo', 'Cerca del punto de equilibrio', `Necesitas vender unos ${fmt(puntoEquilibrio)} al mes para cubrir gastos fijos; tus ventas promedio son ${fmt(ventasProm)}.`, 'Reduce gastos fijos o aumenta ventas hasta quedar al menos 20% por encima del punto de equilibrio.');
   if (inversion > 0 && inversion > efectivo)
-    add('aviso', 'Inversión mayor al efectivo disponible', `La inversión planeada (${fmt(inversion)}) supera el efectivo actual; necesitará financiamiento o una ejecución por etapas.`);
+    add('aviso', 'Inversión mayor al efectivo disponible', `La inversión planeada (${fmt(inversion)}) supera el efectivo actual; necesitará financiamiento o una ejecución por etapas.`, 'Divide la inversión en etapas o consigue el financiamiento antes de comprometerla.');
   if (a.contabilidad === 'No') {
     score -= 5;
-    add('aviso', 'Sin contabilidad formal', 'Llevar contabilidad formal mejora la calidad de las proyecciones y facilita acceder a crédito.');
+    add('aviso', 'Sin contabilidad formal', 'Llevar contabilidad formal mejora la calidad de las proyecciones y facilita acceder a crédito.', 'Contrata contabilidad mensual básica para tener cifras confiables.');
   } else if (a.contabilidad === 'Sí') score += 3;
 
   score = Math.max(0, Math.min(100, Math.round(score)));
@@ -237,7 +237,98 @@ function runAnalysis(a, docs) {
     alertas,
     advertencias,
     metricasDeDocumentos: fuentes,
+    supuestos: {
+      varPct: round(varPct, 2),
+      fijos: round(fijos),
+      diasCobro,
+      cxc: round(cxc),
+      efectivo: round(efectivo),
+      ventasProm: round(ventasProm),
+      tieneSerie: serie.length > 0,
+    },
   };
 }
 
-module.exports = { runAnalysis };
+
+// ---------- Simulador "¿qué pasaría si...?" ----------
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)) ? Number(v) : 0));
+
+function normalizeScenario(scn = {}, base) {
+  return {
+    precio: clamp(scn.precio, -30, 50),          // % de cambio en precios
+    volumen: clamp(scn.volumen, -50, 100),       // % de cambio en unidades vendidas
+    costosVar: clamp(scn.costosVar, -30, 50),    // % de cambio en el costo variable por unidad
+    fijosExtra: clamp(scn.fijosExtra, -(base.supuestos.fijos || 0), 1e7), // $ mensuales adicionales (o ahorro)
+    diasCobro: clamp(scn.diasCobro, -Math.max(base.supuestos.diasCobro, 0), 60), // días más (+) o menos (-) de cobro
+  };
+}
+
+function simulate(answers, docs, scenarioInput) {
+  const base = runAnalysis(answers, docs);
+  const b = base.supuestos;
+  const scn = normalizeScenario(scenarioInput, base);
+  const p = 1 + scn.precio / 100, v = 1 + scn.volumen / 100, c = 1 + scn.costosVar / 100;
+  const salesF = p * v;
+
+  const a2 = { ...answers };
+  const serie = parseSeries(answers.ventas_6m);
+  a2.ventas_6m = (serie.length ? serie : Array(6).fill(b.ventasProm)).map((x) => x * salesF).join(',');
+  // Subir precio diluye el costo variable como % de la venta; más volumen lo deja igual; más costo unitario lo eleva
+  a2.costos_variables_pct = Math.max(0, Math.min(100, (b.varPct * c) / p));
+  a2.costos_fijos = Math.max(0, b.fijos + scn.fijosExtra);
+  const nuevosDias = Math.max(0, b.diasCobro + scn.diasCobro);
+  a2.dias_cobro = nuevosDias;
+  const cxcNueva = b.diasCobro > 0 ? (b.cxc * nuevosDias) / b.diasCobro : b.cxc;
+  a2.cuentas_cobrar = cxcNueva;
+  a2.efectivo = b.efectivo + (b.cxc - cxcNueva); // cobrar antes libera efectivo (efecto de una sola vez)
+
+  const docs2 = docs.map((d) => {
+    const e = { ...(d.extracted || {}) };
+    if (num(e.ingresos) !== null) e.ingresos *= salesF;
+    if (num(e.costoVentas) !== null) e.costoVentas *= v * c;
+    if (num(e.ingresos) !== null && num(e.costoVentas) !== null && num(e.utilidadBruta) !== null) e.utilidadBruta = e.ingresos - e.costoVentas;
+    if (num(e.gastosOperacion) !== null) e.gastosOperacion += 12 * scn.fijosExtra;
+    return { ...d, extracted: e };
+  });
+  // Primera pasada para conocer el cambio en el flujo y trasladarlo (aprox., sin impuestos) a las utilidades de los documentos
+  const pass1 = runAnalysis(a2, docs2);
+  const delta12 = 12 * (pass1.ratios.flujoMensual - base.ratios.flujoMensual);
+  for (const d of docs2) {
+    if (num(d.extracted.utilidadNeta) !== null) d.extracted.utilidadNeta += delta12;
+    if (num(d.extracted.utilidadOperacion) !== null) d.extracted.utilidadOperacion += delta12;
+  }
+  const simulated = runAnalysis(a2, docs2);
+  return { escenario: scn, base, simulated };
+}
+
+// ---------- Comparación con rangos de referencia del sector ----------
+const BENCH_META = {
+  margenBruto: { label: 'Margen bruto', unit: '%', better: 'high' },
+  margenNeto: { label: 'Margen neto', unit: '%', better: 'high' },
+  razonCirculante: { label: 'Razón circulante', unit: 'x', better: 'high' },
+  pruebaAcida: { label: 'Prueba ácida', unit: 'x', better: 'high' },
+  coberturaDeuda: { label: 'Cobertura de deuda', unit: 'x', better: 'high' },
+  endeudamiento: { label: 'Endeudamiento', unit: '%', better: 'low' },
+  cicloEfectivoDias: { label: 'Ciclo de efectivo', unit: 'días', better: 'low' },
+};
+
+function compareBenchmarks(ratios, rows) {
+  const out = [];
+  for (const r of rows) {
+    const meta = BENCH_META[r.metric];
+    if (!meta) continue;
+    const low = Number(r.low), high = Number(r.high);
+    const value = ratios[r.metric];
+    let estado = 'sin_dato';
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      if (value >= low && value <= high) estado = 'dentro';
+      else if (meta.better === 'high') estado = value < low ? 'peor' : 'mejor';
+      else estado = value > high ? 'peor' : 'mejor';
+    }
+    out.push({ metric: r.metric, label: meta.label, unit: meta.unit, better: meta.better, value: value ?? null, low, high, estado });
+  }
+  const orden = Object.keys(BENCH_META);
+  return out.sort((a, b) => orden.indexOf(a.metric) - orden.indexOf(b.metric));
+}
+
+module.exports = { runAnalysis, simulate, compareBenchmarks, BENCH_META };

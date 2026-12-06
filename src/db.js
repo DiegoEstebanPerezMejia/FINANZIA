@@ -8,11 +8,23 @@ if (!process.env.DATABASE_URL) {
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: process.env.DATABASE_SSL === 'off' ? false : { rejectUnauthorized: false },
   max: 5,
 });
 
 const query = (text, params) => pool.query(text, params);
+
+// Rangos de referencia orientativos por sector (reglas generales, NO estadísticas oficiales).
+// El administrador puede editarlos desde su panel. Orden: [bajo, alto]
+const SEED_BENCHMARKS = {
+  'Comercio': { margenBruto: [22, 40], margenNeto: [2, 6], razonCirculante: [1.2, 2], pruebaAcida: [0.6, 1.2], coberturaDeuda: [1.25, 3], endeudamiento: [30, 60], cicloEfectivoDias: [20, 60] },
+  'Servicios': { margenBruto: [50, 75], margenNeto: [8, 20], razonCirculante: [1.2, 2.5], pruebaAcida: [1, 2], coberturaDeuda: [1.5, 4], endeudamiento: [20, 55], cicloEfectivoDias: [0, 45] },
+  'Manufactura': { margenBruto: [25, 40], margenNeto: [4, 10], razonCirculante: [1.3, 2.2], pruebaAcida: [0.8, 1.4], coberturaDeuda: [1.5, 3.5], endeudamiento: [30, 60], cicloEfectivoDias: [40, 100] },
+  'Alimentos y restaurantes': { margenBruto: [60, 72], margenNeto: [3, 9], razonCirculante: [1, 1.8], pruebaAcida: [0.6, 1.2], coberturaDeuda: [1.25, 3], endeudamiento: [30, 60], cicloEfectivoDias: [0, 20] },
+  'Tecnología': { margenBruto: [55, 80], margenNeto: [8, 20], razonCirculante: [1.5, 3], pruebaAcida: [1.2, 2.5], coberturaDeuda: [2, 5], endeudamiento: [15, 50], cicloEfectivoDias: [0, 60] },
+  'Construcción': { margenBruto: [15, 30], margenNeto: [3, 8], razonCirculante: [1.2, 2], pruebaAcida: [0.9, 1.6], coberturaDeuda: [1.25, 3], endeudamiento: [35, 65], cicloEfectivoDias: [30, 90] },
+  'Otro': { margenBruto: [30, 60], margenNeto: [5, 12], razonCirculante: [1.2, 2], pruebaAcida: [0.8, 1.5], coberturaDeuda: [1.5, 3], endeudamiento: [30, 60], cicloEfectivoDias: [15, 60] },
+};
 
 async function init() {
   await query(`
@@ -50,6 +62,71 @@ async function init() {
     );
   `);
 
+  // ---- Ampliaciones (idempotentes: seguras sobre una base existente) ----
+  await query(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_blocked BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMPTZ;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_email_uniq ON users (lower(email)) WHERE email IS NOT NULL AND email <> '';
+
+    CREATE INDEX IF NOT EXISTS analyses_user_idx ON analyses (user_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS password_resets_hash_idx ON password_resets (token_hash);
+
+    CREATE TABLE IF NOT EXISTS action_items (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      analysis_id INTEGER REFERENCES analyses(id) ON DELETE SET NULL,
+      title TEXT NOT NULL,
+      detail TEXT,
+      priority TEXT NOT NULL DEFAULT 'media' CHECK (priority IN ('alta','media','baja')),
+      status TEXT NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente','hecha')),
+      due_date DATE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      done_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS action_items_user_idx ON action_items (user_id, status);
+
+    CREATE TABLE IF NOT EXISTS ai_usage (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS ai_usage_user_time_idx ON ai_usage (user_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS benchmarks (
+      sector TEXT NOT NULL,
+      metric TEXT NOT NULL,
+      low NUMERIC NOT NULL,
+      high NUMERIC NOT NULL,
+      PRIMARY KEY (sector, metric)
+    );
+  `);
+
+  // Siembra de rangos de referencia (no pisa lo que el administrador haya editado)
+  const params = [];
+  const tuples = [];
+  for (const [sector, metrics] of Object.entries(SEED_BENCHMARKS)) {
+    for (const [metric, [low, high]] of Object.entries(metrics)) {
+      const n = params.length;
+      tuples.push(`($${n + 1}::text, $${n + 2}::text, $${n + 3}::numeric, $${n + 4}::numeric)`);
+      params.push(sector, metric, low, high);
+    }
+  }
+  await query(`INSERT INTO benchmarks (sector, metric, low, high) VALUES ${tuples.join(',')} ON CONFLICT DO NOTHING`, params);
+
   // Crea el administrador inicial si no existe ninguno
   const { rows } = await query(`SELECT 1 FROM users WHERE role='admin' LIMIT 1`);
   if (rows.length === 0) {
@@ -68,4 +145,4 @@ async function init() {
   }
 }
 
-module.exports = { query, init, pool };
+module.exports = { query, init, pool, SEED_BENCHMARKS };
