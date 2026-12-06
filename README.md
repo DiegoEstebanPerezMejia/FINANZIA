@@ -8,13 +8,33 @@ Sistema web para análisis y predicciones financieras de pequeñas empresas.
 
 ## Funcionalidades
 
-- **Inicio de sesión** con dos roles: usuario (empresa) y administrador. Sesión con cookie `httpOnly` (JWT), contraseñas con bcrypt, límite de intentos de login.
-- **Registro público:** cualquier visitante puede crear su cuenta en `/register.html` (siempre con rol de usuario, nunca administrador). Límite de 10 registros por hora por conexión y campo trampa contra bots. Se puede desactivar con `ALLOW_REGISTRATION=false`.
-- **Administrador:** crea usuarios y contraseñas, restablece contraseñas, activa/desactiva y elimina cuentas.
-- **Cuestionario financiero** (perfil, ventas de hasta 24 meses, costos, liquidez, deuda, planes).
-- **Carga de estados financieros** (Excel, CSV, PDF con texto, TXT): se detectan automáticamente ingresos, costos, utilidades, activos, pasivos, capital, etc.
-- **Análisis numérico:** razones financieras (márgenes, razón circulante, prueba ácida, cobertura de deuda, punto de equilibrio, ciclo de efectivo, ROE/ROA), regresión lineal para proyectar ventas y caja a 6 meses en 3 escenarios, puntaje de salud 0–100 y alertas.
-- **Análisis con IA (opcional):** si defines `ANTHROPIC_API_KEY`, se genera un diagnóstico y recomendaciones en lenguaje claro. Sin la clave, todo funciona con el análisis numérico.
+**Cuentas y acceso**
+- Inicio de sesión con roles usuario y administrador (cookie `httpOnly`, contraseñas con bcrypt, límite de intentos).
+- Registro público en `/register.html` (siempre rol usuario; correo obligatorio; límite por conexión y campo trampa contra bots). Se puede cerrar con `ALLOW_REGISTRATION=false`.
+- Recuperación de contraseña por correo (enlace de un solo uso, válido 60 minutos). Requiere correo configurado.
+- «Mi cuenta»: nombre de la empresa, correo y alertas.
+
+**Análisis**
+- Cuestionario financiero y carga de estados financieros (Excel, CSV, PDF, TXT, y fotos/PDF escaneados leídos con IA).
+- Razones financieras, proyección de ventas y caja a 6 meses en 3 escenarios, puntaje de salud 0–100 y alertas con una acción sugerida cada una.
+- Comparación con rangos de referencia del sector (orientativos, editables por el administrador).
+- Narrativa y recomendaciones con IA (opcional, con `ANTHROPIC_API_KEY`).
+
+**Interactividad**
+- **Simulador «¿qué pasaría si…?»**: precios, volumen, costos, gastos fijos y días de cobro; recalcula indicadores y caja al instante sin tocar tus datos.
+- **Historial**: gráfica de evolución del puntaje y comparación lado a lado de dos análisis.
+- **Asistente (chat)**: preguntas en lenguaje natural sobre tu último análisis.
+
+**Funcionalidad**
+- **Informe en PDF** (vista imprimible: «Guardar como PDF» en el cuadro de impresión).
+- **Plan de acción**: crea tareas desde las alertas, con fecha y prioridad; el siguiente análisis muestra el seguimiento (cambio de puntaje y acciones completadas).
+- **Alertas por correo** cuando el puntaje cae 10 puntos o más, entra a zona de riesgo o la caja conservadora se vuelve negativa. Se envían **al generar un análisis** (no hay revisión automática en segundo plano).
+
+**Administración**
+- Crear usuarios, restablecer contraseñas, cambiar correos, activar/desactivar y eliminar.
+- Panel de métricas: usuarios, análisis, documentos, actividad de 14 días, uso y tokens de IA, usuarios con más consumo.
+- Control de abuso: límite diario de IA por usuario y bloqueo de IA por cuenta.
+- Edición de los rangos de referencia por sector.
 
 ## Ejecución local
 
@@ -47,14 +67,21 @@ server.js            API Express y rutas
 src/db.js            Conexión a Neon, esquema y administrador inicial
 src/auth.js          Sesiones JWT y control de roles
 src/questions.js     Definición del cuestionario
-src/parser.js        Lectura de Excel/CSV/PDF/TXT y detección de cifras
-src/analysis.js      Razones, proyección, puntaje y alertas
-src/ai.js            Narrativa con IA (opcional)
-public/              Interfaz (login, usuario, administrador)
+src/parser.js        Lectura de Excel/CSV/PDF/TXT/imágenes y detección de cifras
+src/analysis.js      Razones, proyección, puntaje, alertas, simulador y comparación con el sector
+src/ai.js            IA (opcional): narrativa, chat y lectura de imágenes, con registro de uso y límites
+src/mail.js          Envío de correos (Resend)
+src/services.js     Contexto del usuario, seguimiento entre análisis y alertas por correo
+src/routes/          Cuenta/recuperación, herramientas (simulador, chat, plan) y administración
+public/              Interfaz (acceso, usuario, informe imprimible, administrador)
 ```
 
 ## Notas y límites
 
-- Los PDF escaneados (imágenes) no se pueden leer; usa Excel/CSV o PDF con texto.
+- Los PDF escaneados y las fotos se leen con IA (requiere `ANTHROPIC_API_KEY`); el archivo se envía al proveedor de IA solo para extraer las cifras. Sin IA, usa Excel/CSV o PDF con texto.
+- Los rangos de referencia por sector son reglas generales orientativas, no estadísticas oficiales: ajústalos con datos en los que confíes.
+- Correo: crea una cuenta en Resend, verifica tu dominio y define `RESEND_API_KEY`, `MAIL_FROM` y `APP_URL`. Sin esas variables, la recuperación de contraseña y las alertas por correo quedan desactivadas (el administrador sigue pudiendo restablecer contraseñas).
+- La API de IA se cobra por uso. `AI_DAILY_LIMIT` y el bloqueo por cuenta ayudan a controlar el gasto.
+- Al actualizar una base existente, las tablas y columnas nuevas se crean solas al arrancar.
 - La detección de cifras se basa en etiquetas en español/inglés (p. ej. "Ventas netas", "Utilidad neta", "Total activo"). Toma la primera columna numérica como periodo más reciente.
 - Las proyecciones son orientativas y no sustituyen asesoría contable o financiera.
