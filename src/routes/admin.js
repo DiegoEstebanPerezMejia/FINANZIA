@@ -4,7 +4,6 @@ const db = require('../db');
 const { wrap } = require('../util');
 const { BENCH_META } = require('../analysis');
 const { aiEnabled } = require('../ai');
-const { mailEnabled } = require('../mail');
 
 const router = express.Router();
 
@@ -44,7 +43,6 @@ router.get(
       analisis: analyses.rows[0],
       documentos: docs.rows[0].total,
       ia: { ...ia.rows[0], porTipo: iaKinds.rows, configurada: aiEnabled(), limiteDiario: Number(process.env.AI_DAILY_LIMIT || 40) },
-      correo: mailEnabled(),
       topIA: top.rows,
       serie: series.rows,
     });
