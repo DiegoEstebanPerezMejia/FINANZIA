@@ -64,23 +64,10 @@ async function init() {
 
   // ---- Ampliaciones (idempotentes: seguras sobre una base existente) ----
   await query(`
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_blocked BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMPTZ;
-    CREATE UNIQUE INDEX IF NOT EXISTS users_email_uniq ON users (lower(email)) WHERE email IS NOT NULL AND email <> '';
 
     CREATE INDEX IF NOT EXISTS analyses_user_idx ON analyses (user_id, id DESC);
-
-    CREATE TABLE IF NOT EXISTS password_resets (
-      id SERIAL PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      token_hash TEXT NOT NULL,
-      expires_at TIMESTAMPTZ NOT NULL,
-      used BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS password_resets_hash_idx ON password_resets (token_hash);
 
     CREATE TABLE IF NOT EXISTS action_items (
       id SERIAL PRIMARY KEY,

@@ -1,7 +1,6 @@
-// Lógica de apoyo compartida por las rutas: contexto del usuario, sector, seguimiento y alertas por correo.
+// Lógica de apoyo compartida por las rutas: contexto del usuario, sector y seguimiento entre análisis.
 const db = require('./db');
 const { compareBenchmarks } = require('./analysis');
-const { sendMail } = require('./mail');
 
 async function loadContext(userId) {
   const q = await db.query('SELECT answers FROM questionnaires WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [userId]);
@@ -49,28 +48,4 @@ async function buildFollowup(userId, analysisId) {
   };
 }
 
-// Envía un correo de alerta si el análisis nuevo empeoró de forma relevante. Nunca lanza.
-async function sendAlertEmail({ user, result, previous, baseUrl }) {
-  try {
-    if (!user.email || user.alerts_enabled === false) return false;
-    const triggers = [];
-    const prevScore = previous?.result?.score;
-    const hasCajaAlert = (r) => (r?.alertas || []).some((a) => a.titulo === 'Escenario conservador con caja negativa');
-    if (result.score < 45 && (prevScore === undefined || prevScore >= 45)) triggers.push(`Tu puntaje de salud financiera es ${result.score} (${result.nivel}).`);
-    if (prevScore !== undefined && prevScore - result.score >= 10) triggers.push(`Tu puntaje bajó de ${prevScore} a ${result.score} desde el análisis anterior.`);
-    if (hasCajaAlert(result) && !hasCajaAlert(previous?.result)) triggers.push('En el escenario conservador, tu caja proyectada se queda en números negativos.');
-    if (!triggers.length) return false;
-    const riesgos = (result.alertas || []).filter((a) => a.tipo === 'riesgo').slice(0, 3).map((a) => `• ${a.titulo}: ${a.detalle}`);
-    return await sendMail({
-      to: user.email,
-      subject: 'Finanzia: alerta sobre la salud financiera de tu empresa',
-      paragraphs: [`Hola${user.company_name ? ', ' + user.company_name : ''}:`, ...triggers, ...(riesgos.length ? ['Principales riesgos detectados:', ...riesgos] : []), 'Entra a Finanzia para ver el detalle y crear un plan de acción.'],
-      button: { label: 'Abrir Finanzia', url: baseUrl + '/app.html' },
-    });
-  } catch (e) {
-    console.error('Error en alerta por correo:', e.message);
-    return false;
-  }
-}
-
-module.exports = { loadContext, benchmarkRows, sectorComparison, buildFollowup, sendAlertEmail };
+module.exports = { loadContext, benchmarkRows, sectorComparison, buildFollowup };
