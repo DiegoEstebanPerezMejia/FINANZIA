@@ -13,9 +13,8 @@ const { QUESTIONS } = require('./src/questions');
 const { parseDocument } = require('./src/parser');
 const { runAnalysis } = require('./src/analysis');
 const { aiNarrative, aiEnabled, ERROR_MESSAGES } = require('./src/ai');
-const { mailEnabled } = require('./src/mail');
-const { wrap, isEmail, baseUrl } = require('./src/util');
-const { loadContext, sectorComparison, buildFollowup, sendAlertEmail } = require('./src/services');
+const { wrap } = require('./src/util');
+const { loadContext, sectorComparison, buildFollowup } = require('./src/services');
 
 const app = express();
 app.set('trust proxy', 1); // Render está detrás de un proxy
@@ -73,7 +72,7 @@ app.post(
   })
 );
 
-app.get('/api/config', (req, res) => res.json({ registration: REGISTRATION_OPEN, mail: mailEnabled(), ai: aiEnabled() }));
+app.get('/api/config', (req, res) => res.json({ registration: REGISTRATION_OPEN, ai: aiEnabled() }));
 
 // Registro público: siempre crea cuentas con rol "user" (el rol nunca viene del cliente)
 app.post(
@@ -81,7 +80,7 @@ app.post(
   registerLimiter,
   wrap(async (req, res) => {
     if (!REGISTRATION_OPEN) return res.status(403).json({ error: 'El registro está deshabilitado. Solicita tu cuenta al administrador.' });
-    const { username, password, company_name, website, email } = req.body || {};
+    const { username, password, company_name, website } = req.body || {};
     if (website) return res.status(400).json({ error: 'Solicitud inválida' }); // campo trampa para bots
     const u = String(username || '').trim();
     if (!/^[a-zA-Z0-9._@-]{3,50}$/.test(u))
@@ -90,22 +89,18 @@ app.post(
       return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
     const company = String(company_name || '').trim().slice(0, 120);
     if (!company) return res.status(400).json({ error: 'Escribe el nombre de tu empresa' });
-    const mail = String(email || '').trim();
-    if (!isEmail(mail)) return res.status(400).json({ error: 'Escribe un correo válido (lo usaremos para recuperar tu contraseña)' });
     const dup = await db.query('SELECT 1 FROM users WHERE lower(username)=lower($1)', [u]);
     if (dup.rows.length) return res.status(409).json({ error: 'Ese usuario ya existe' });
-    const dupMail = await db.query('SELECT 1 FROM users WHERE lower(email)=lower($1)', [mail]);
-    if (dupMail.rows.length) return res.status(409).json({ error: 'Ese correo ya está registrado' });
     try {
       const { rows } = await db.query(
-        `INSERT INTO users (username, password_hash, role, company_name, email, last_login)
-         VALUES ($1,$2,'user',$3,$4,NOW()) RETURNING id, username, role, company_name`,
-        [u, await bcrypt.hash(String(password), 12), company, mail]
+        `INSERT INTO users (username, password_hash, role, company_name, last_login)
+         VALUES ($1,$2,'user',$3,NOW()) RETURNING id, username, role, company_name`,
+        [u, await bcrypt.hash(String(password), 12), company]
       );
       issueToken(res, rows[0]);
       res.status(201).json(rows[0]);
     } catch (e) {
-      if (e.code === '23505') return res.status(409).json({ error: 'Ese usuario o correo ya existe' });
+      if (e.code === '23505') return res.status(409).json({ error: 'Ese usuario ya existe' });
       throw e;
     }
   })
@@ -139,7 +134,7 @@ app.get(
   requireAdmin,
   wrap(async (req, res) => {
     const { rows } = await db.query(
-      `SELECT u.id, u.username, u.role, u.company_name, u.email, u.active, u.ai_blocked, u.created_at, u.last_login,
+      `SELECT u.id, u.username, u.role, u.company_name, u.active, u.ai_blocked, u.created_at, u.last_login,
               (SELECT COUNT(*)::int FROM analyses a WHERE a.user_id = u.id) AS analyses,
               (SELECT COUNT(*)::int FROM ai_usage x WHERE x.user_id = u.id AND x.created_at > NOW() - INTERVAL '30 days') AS ai_calls_30d,
               (SELECT COALESCE(SUM(x.input_tokens + x.output_tokens),0)::int FROM ai_usage x WHERE x.user_id = u.id AND x.created_at > NOW() - INTERVAL '30 days') AS ai_tokens_30d
@@ -154,24 +149,22 @@ app.post(
   requireAuth,
   requireAdmin,
   wrap(async (req, res) => {
-    const { username, password, company_name, role, email } = req.body || {};
+    const { username, password, company_name, role } = req.body || {};
     const u = String(username || '').trim();
     if (!/^[a-zA-Z0-9._@-]{3,50}$/.test(u))
       return res.status(400).json({ error: 'Usuario inválido (3-50 caracteres: letras, números . _ @ -)' });
     if (!password || String(password).length < 8)
       return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
     const r = role === 'admin' ? 'admin' : 'user';
-    const mail = String(email || '').trim();
-    if (mail && !isEmail(mail)) return res.status(400).json({ error: 'Correo inválido' });
     try {
       const { rows } = await db.query(
-        `INSERT INTO users (username, password_hash, role, company_name, email)
-         VALUES ($1,$2,$3,$4,$5) RETURNING id, username, role, company_name, email, active, created_at`,
-        [u, await bcrypt.hash(String(password), 12), r, company_name ? String(company_name).slice(0, 120) : null, mail || null]
+        `INSERT INTO users (username, password_hash, role, company_name)
+         VALUES ($1,$2,$3,$4) RETURNING id, username, role, company_name, active, created_at`,
+        [u, await bcrypt.hash(String(password), 12), r, company_name ? String(company_name).slice(0, 120) : null]
       );
       res.status(201).json(rows[0]);
     } catch (e) {
-      if (e.code === '23505') return res.status(409).json({ error: 'Ese usuario o correo ya existe' });
+      if (e.code === '23505') return res.status(409).json({ error: 'Ese usuario ya existe' });
       throw e;
     }
   })
@@ -183,7 +176,7 @@ app.patch(
   requireAdmin,
   wrap(async (req, res) => {
     const id = Number(req.params.id);
-    const { password, active, company_name, ai_blocked, email } = req.body || {};
+    const { password, active, company_name, ai_blocked } = req.body || {};
     if (id === req.user.id && active === false)
       return res.status(400).json({ error: 'No puedes desactivar tu propia cuenta' });
     if (password !== undefined) {
@@ -194,12 +187,6 @@ app.patch(
     if (typeof ai_blocked === 'boolean') await db.query('UPDATE users SET ai_blocked=$1 WHERE id=$2', [ai_blocked, id]);
     if (company_name !== undefined)
       await db.query('UPDATE users SET company_name=$1 WHERE id=$2', [String(company_name).slice(0, 120), id]);
-    if (email !== undefined) {
-      const m = String(email).trim();
-      if (m && !isEmail(m)) return res.status(400).json({ error: 'Correo inválido' });
-      try { await db.query('UPDATE users SET email=$1 WHERE id=$2', [m || null, id]); }
-      catch (e) { if (e.code === '23505') return res.status(409).json({ error: 'Ese correo ya está registrado' }); throw e; }
-    }
     res.json({ ok: true });
   })
 );
@@ -311,7 +298,6 @@ app.post(
   wrap(async (req, res) => {
     const { answers, docs } = await loadContext(req.user.id);
     if (!answers) return res.status(400).json({ error: 'Primero completa y guarda el cuestionario' });
-    const prev = await db.query('SELECT id, result FROM analyses WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [req.user.id]);
     const result = runAnalysis(answers, docs);
     result.sector = await sectorComparison(answers.sector, result.ratios);
     const ai = await aiNarrative({ userId: req.user.id, company: req.user.company_name, answers, result });
@@ -320,9 +306,6 @@ app.post(
       [req.user.id, result, ai.text]
     );
     const followup = await buildFollowup(req.user.id, saved.rows[0].id);
-    // Alerta por correo (en segundo plano: no retrasa la respuesta)
-    const owner = await db.query('SELECT id, email, alerts_enabled, company_name FROM users WHERE id=$1', [req.user.id]);
-    sendAlertEmail({ user: owner.rows[0], result, previous: prev.rows[0], baseUrl: baseUrl(req) });
     res.json({
       id: saved.rows[0].id,
       created_at: saved.rows[0].created_at,

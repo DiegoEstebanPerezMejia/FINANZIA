@@ -25,11 +25,5 @@ services:
         sync: false
       - key: AI_DAILY_LIMIT
         value: "40"
-      - key: RESEND_API_KEY
-        sync: false
-      - key: MAIL_FROM
-        sync: false
-      - key: APP_URL
-        sync: false
       - key: ANTHROPIC_MODEL
         value: claude-sonnet-5-5
