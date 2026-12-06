@@ -17,7 +17,6 @@ form.addEventListener('submit', async (e) => {
       body: {
         company_name: form.company_name.value,
         username: form.username.value,
-        email: form.email.value,
         password: form.password.value,
         website: form.website.value,
       },

@@ -1,6 +1,6 @@
 let chart1 = null, chart2 = null;
 window.tabHooks = {}; // cada módulo registra qué hacer al abrir su pestaña
-window.appState = { me: null, config: { ai: false, mail: false } };
+window.appState = { me: null, config: { ai: false } };
 
 function showTab(name) {
   document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));

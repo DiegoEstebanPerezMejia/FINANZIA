@@ -31,7 +31,6 @@ async function loadStats() {
     ].join('');
     document.getElementById('statNotes').innerHTML =
       `IA: <span class="badge ${s.ia.configurada ? 'on' : 'off'}">${s.ia.configurada ? 'configurada' : 'sin configurar'}</span> · ` +
-      `Correo: <span class="badge ${s.correo ? 'on' : 'off'}">${s.correo ? 'configurado' : 'sin configurar'}</span> · ` +
       `Límite diario de IA por usuario: ${s.ia.limiteDiario} llamadas`;
 
     if (actChart) actChart.destroy();
@@ -67,7 +66,7 @@ async function loadUsers() {
   const box = document.getElementById('users');
   box.innerHTML = '<div style="overflow-x:auto"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th>Análisis</th><th>IA (30 d)</th><th>Acciones</th></tr></thead><tbody>' +
     users.map((u) => `<tr>
-      <td>${esc(u.username)}<div class="small">${esc(u.company_name || '')}</div><div class="small">${esc(u.email || 'sin correo')}</div></td>
+      <td>${esc(u.username)}<div class="small">${esc(u.company_name || '')}</div></td>
       <td>${u.role === 'admin' ? 'Administrador' : 'Usuario'}</td>
       <td><span class="badge ${u.active ? 'on' : 'off'}">${u.active ? 'Activo' : 'Inactivo'}</span>${u.ai_blocked ? '<br><span class="badge off">IA bloqueada</span>' : ''}</td>
       <td>${fdate(u.last_login)}<div class="small">Alta: ${fdate(u.created_at)}</div></td>
@@ -75,7 +74,6 @@ async function loadUsers() {
       <td>${u.ai_calls_30d} <div class="small">${fmtNum(u.ai_tokens_30d)} tokens</div></td>
       <td class="actions">
         <button class="btn secondary small" data-pw="${u.id}">Nueva contraseña</button>
-        <button class="btn secondary small" data-mail="${u.id}" data-cur="${esc(u.email || '')}">Correo</button>
         <button class="btn secondary small" data-ai="${u.id}" data-blocked="${u.ai_blocked}">${u.ai_blocked ? 'Permitir IA' : 'Bloquear IA'}</button>
         ${u.id !== me.id ? `<button class="btn secondary small" data-toggle="${u.id}" data-active="${u.active}">${u.active ? 'Desactivar' : 'Activar'}</button>
         <button class="btn danger small" data-del="${u.id}" data-name="${esc(u.username)}">Eliminar</button>` : ''}
@@ -88,10 +86,6 @@ async function loadUsers() {
   box.querySelectorAll('[data-pw]').forEach((b) => b.onclick = () => {
     const pw = prompt('Nueva contraseña (mínimo 8 caracteres):');
     if (pw) patch(b.dataset.pw, { password: pw }, () => alert('Contraseña actualizada.'));
-  });
-  box.querySelectorAll('[data-mail]').forEach((b) => b.onclick = () => {
-    const m = prompt('Correo del usuario (déjalo vacío para quitarlo):', b.dataset.cur);
-    if (m !== null) patch(b.dataset.mail, { email: m });
   });
   box.querySelectorAll('[data-ai]').forEach((b) => b.onclick = () => patch(b.dataset.ai, { ai_blocked: b.dataset.blocked !== 'true' }));
   box.querySelectorAll('[data-toggle]').forEach((b) => b.onclick = () => patch(b.dataset.toggle, { active: b.dataset.active !== 'true' }));
@@ -112,7 +106,6 @@ document.getElementById('cForm').addEventListener('submit', async (e) => {
         username: document.getElementById('c_username').value,
         password: document.getElementById('c_password').value,
         company_name: document.getElementById('c_company').value,
-        email: document.getElementById('c_email').value,
         role: document.getElementById('c_role').value,
       },
     });
