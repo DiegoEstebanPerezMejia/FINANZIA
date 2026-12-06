@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Finanzia · Recuperar contraseña</title>
+  <link rel="icon" type="image/svg+xml" href="/img/favicon.svg">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="center-wrap">
+    <form class="card login" id="form">
+      <img class="login-logo" src="/img/logo.svg" alt="Finanzia" width="210" height="50">
+      <h2 style="text-align:center">Recuperar contraseña</h2>
+      <p class="small">Escribe el correo de tu cuenta y te enviaremos un enlace para crear una contraseña nueva.</p>
+      <label for="email">Correo electrónico</label>
+      <input id="email" name="email" type="email" autocomplete="email" required autofocus>
+      <div class="msg" id="msg" hidden></div>
+      <button class="btn" style="width:100%;margin-top:1rem" id="go">Enviar enlace</button>
+      <p class="small" style="margin-top:1rem;text-align:center"><a href="/login.html">Volver a iniciar sesión</a></p>
+    </form>
+  </div>
+  <script src="/js/common.js"></script>
+  <script src="/js/forgot.js"></script>
+</body>
+</html>
