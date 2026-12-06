@@ -1,4 +1,12 @@
 let chart1 = null, chart2 = null;
+window.tabHooks = {}; // cada módulo registra qué hacer al abrir su pestaña
+window.appState = { me: null, config: { ai: false, mail: false } };
+
+function showTab(name) {
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));
+  document.querySelectorAll('main > section').forEach((s) => { s.hidden = s.id !== 'tab-' + name; });
+  if (window.tabHooks[name]) window.tabHooks[name]();
+}
 
 const DOC_LABELS = { estado_resultados: 'Estado de resultados', balance_general: 'Balance general', otro: 'Otro' };
 const METRIC_LABELS = {
@@ -15,17 +23,18 @@ const METRIC_LABELS = {
   document.getElementById('outBtn').onclick = logout;
 
   // Pestañas
-  document.querySelectorAll('#tabs button').forEach((b) => {
-    b.onclick = () => {
-      document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
-      for (const t of ['q', 'd', 'a']) document.getElementById('tab-' + t).hidden = t !== b.dataset.tab;
-    };
-  });
+  document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
+  window.appState.me = me;
+  try { window.appState.config = await api('/api/config'); } catch { /* usa valores por defecto */ }
+  if (!window.appState.config.ai) {
+    document.getElementById('ocrNote').textContent = 'Las imágenes y los PDF escaneados requieren la lectura con IA, que no está activada en este sitio. Usa Excel, CSV o PDF con texto.';
+  }
 
   await buildQuestionnaire();
   await loadDocs();
   await loadLatest();
   setupPassword();
+  window.dispatchEvent(new Event('app-ready'));
 })();
 
 // ---------- Cuestionario ----------
@@ -64,6 +73,7 @@ async function buildQuestionnaire() {
     try {
       await api('/api/questionnaire', { method: 'POST', body: { answers: data } });
       showMsg(msg, 'Cuestionario guardado. Ahora sube tus estados financieros o ve directo al análisis.', true);
+      if (window.tabHooks.s) window.tabHooks.s(true); // el simulador usa estos datos
     } catch (err) { showMsg(msg, err.message); }
   };
 }
@@ -125,46 +135,45 @@ document.getElementById('aBtn').onclick = async () => {
   btn.disabled = false;
 };
 
-function kpi(label, value) {
-  return `<div class="kpi"><div class="v">${value}</div><div class="l">${esc(label)}</div></div>`;
-}
-const pct = (v) => (v === null || v === undefined ? '—' : v + '%');
-const dec = (v) => (v === null || v === undefined ? '—' : v);
-
 function renderResult(r) {
   const { result: x, ai_text: ai } = r;
   const color = x.score >= 70 ? 'var(--ok)' : x.score >= 45 ? 'var(--warn)' : 'var(--risk)';
   const q = x.ratios;
   const when = new Date(r.created_at).toLocaleString('es-MX');
   document.getElementById('result').innerHTML = `
+    <div class="card no-print-actions">
+      <div class="row-actions">
+        <a class="btn secondary small" href="/report.html?id=${r.id}" target="_blank" rel="noopener">Descargar informe PDF</a>
+        <button class="btn secondary small" id="mkPlanBtn" type="button">Crear plan de acción desde las alertas</button>
+        <span class="small" id="mkPlanMsg"></span>
+      </div>
+    </div>
+    ${r.followup ? `<div class="card"><h2>Seguimiento</h2>${followupHtml(r.followup)}</div>` : ''}
     <div class="card">
       <div class="score">
         <div class="num" style="color:${color}">${x.score}</div>
         <div><h2 style="margin:0">${esc(x.nivel)}</h2><div class="small">Puntaje de salud financiera (0–100) · generado ${esc(when)}</div></div>
       </div>
       ${x.advertencias.map((w) => `<div class="msg err">${esc(w)}</div>`).join('')}
-      <div class="kpis">
-        ${kpi('Ventas promedio mensuales', money(q.ventasPromedioMensual))}
-        ${kpi('Flujo mensual estimado', money(q.flujoMensual))}
-        ${kpi('Margen bruto', pct(q.margenBruto))}
-        ${kpi('Margen neto', pct(q.margenNeto))}
-        ${kpi('Razón circulante', dec(q.razonCirculante))}
-        ${kpi('Prueba ácida', dec(q.pruebaAcida))}
-        ${kpi('Cobertura de deuda (x)', dec(q.coberturaDeuda))}
-        ${kpi('Endeudamiento', pct(q.endeudamiento))}
-        ${kpi('Punto de equilibrio mensual', money(q.puntoEquilibrioMensual))}
-        ${kpi('Ciclo de efectivo (días)', dec(q.cicloEfectivoDias))}
-        ${kpi('ROE', pct(q.roe))}
-        ${kpi('Meses de efectivo', q.mesesDeEfectivo === null ? 'Sin quema' : q.mesesDeEfectivo)}
-      </div>
+      ${kpisHtml(q)}
     </div>
     <div class="card"><h2>Proyección de ventas (6 meses)</h2><canvas id="c1" height="120"></canvas>
       <p class="small">Tendencia histórica: ${money(x.forecast.tendenciaMensual)} por mes. Ventas proyectadas (escenario base) próximos 6 meses: ${money(x.forecast.ventas6mBase)}.</p></div>
     <div class="card"><h2>Proyección de caja (6 meses)</h2><canvas id="c2" height="120"></canvas></div>
-    <div class="card"><h2>Alertas y hallazgos</h2>${x.alertas.map((a) => `<div class="alert ${a.tipo}"><strong>${esc(a.titulo)}</strong>${esc(a.detalle)}</div>`).join('') || '<p class="small">Sin hallazgos.</p>'}</div>
-    <div class="card ai"><h2>Recomendaciones de la IA</h2>${ai ? renderMarkdown(ai) : '<p class="small">El análisis con IA no está disponible (no configurado o sin respuesta). Los resultados numéricos de arriba son completos.</p>'}</div>
+    <div class="card"><h2>Alertas y hallazgos</h2>${x.alertas.map((a) => `<div class="alert ${a.tipo}"><strong>${esc(a.titulo)}</strong>${esc(a.detalle)}${a.accion ? `<div class="accion">➜ ${esc(a.accion)}</div>` : ''}</div>`).join('') || '<p class="small">Sin hallazgos.</p>'}</div>
+    ${x.sector ? `<div class="card"><h2>Comparación con tu sector</h2>${sectorTableHtml(x.sector)}</div>` : ''}
+    <div class="card ai"><h2>Recomendaciones de la IA</h2>${ai ? renderMarkdown(ai) : `<p class="small">${esc(r.ai_error || 'El análisis con IA no está disponible (no configurado o sin respuesta).')} Los resultados numéricos de arriba son completos.</p>`}</div>
     <p class="small">Las proyecciones son estimaciones basadas en la información capturada y no constituyen asesoría financiera, contable ni fiscal.</p>`;
   drawCharts(x.forecast);
+  window.lastAnalysis = r;
+  document.getElementById('mkPlanBtn').onclick = async () => {
+    const out = document.getElementById('mkPlanMsg');
+    try {
+      const res = await api('/api/plan/from-analysis', { method: 'POST' });
+      out.textContent = res.creadas ? `Se agregaron ${res.creadas} acciones a tu plan.` : 'Tu plan ya incluye estas acciones.';
+      showTab('p');
+    } catch (err) { out.textContent = err.message; }
+  };
 }
 
 function drawCharts(f) {
