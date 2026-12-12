@@ -21,9 +21,9 @@ services:
         sync: false
       - key: ALLOW_REGISTRATION
         value: "true"
-      - key: ANTHROPIC_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
       - key: AI_DAILY_LIMIT
         value: "40"
-      - key: ANTHROPIC_MODEL
-        value: claude-sonnet-5-5
+      - key: AI_MODEL
+        value: gemini-3.5-flash-lite
